@@ -1101,7 +1101,7 @@
     </div>
   </header>
 
-  <input type="file" id="epubInput" accept=".epub,application/epub+zip,application/octet-stream" class="hidden" />
+  <input type="file" id="epubInput" accept=".epub" class="hidden" />
   <input type="file" id="pdfInput" accept=".pdf,application/pdf" class="hidden" />
   <input type="file" id="coverInput" accept="image/*" class="hidden" />
 
@@ -2159,6 +2159,18 @@
       Malay: 'ms'
     };
 
+    const LANG_LABELS = {
+      Indonesian: 'Bahasa Indonesia',
+      English: 'Bahasa Inggris',
+      Javanese: 'Bahasa Jawa',
+      Arabic: 'Bahasa Arab',
+      Malay: 'Bahasa Melayu'
+    };
+
+    function getTargetLangLabel(targetLang) {
+      return LANG_LABELS[targetLang] || targetLang || 'Bahasa Indonesia';
+    }
+
     const state = {
       cfg: loadConfig(),
       route: 'home', // 'home' | 'epub' | 'pdf'
@@ -2205,6 +2217,22 @@
 
     const $ = id => document.getElementById(id);
     const isRtlText = (s) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(s || '');
+
+    function isLikelyUntranslated(src, dst, targetLang) {
+      const s = stripHtml(src || '').trim();
+      const d = stripHtml(dst || '').trim();
+      if (!d) return true;
+      if (s.length >= 25 && d.toLowerCase() === s.toLowerCase()) return true;
+      const arRe = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g;
+      const arCount = (d.match(arRe) || []).length;
+      const latCount = (d.match(/[A-Za-z]/g) || []).length;
+      const srcAr = (s.match(arRe) || []).length;
+      if (targetLang !== 'Arabic') {
+        if (srcAr >= 4 && arCount >= 15 && arCount > latCount) return true;
+        if (srcAr >= 6 && d.toLowerCase() === s.toLowerCase()) return true;
+      }
+      return false;
+    }
 
     // ===== Theme & Config =====
     function loadConfig() {
@@ -3124,7 +3152,13 @@
       const btn = $('btnTestConn');
       btn.disabled = true; btn.textContent = 'Menguji...';
       try {
-        const reply = await ezkielynaChat([{ role: 'user', content: 'Reply with OK only.' }], { model: state.cfg.model });
+        const reply = await ezkielynaChat([{
+          role: 'user',
+          content: 'Terjemahkan ke Bahasa Indonesia (keluarkan terjemahannya saja): مرحبا بالعالم'
+        }], { model: state.cfg.model, temperature: 0 });
+        if (!reply || (isRtlText(reply) && !/[A-Za-z]/.test(reply))) {
+          throw new Error(`Model membalas dalam bahasa Arab atau kosong ("${reply}"), bukan Bahasa Indonesia.`);
+        }
         showToast(`Model terjemah OK (${state.cfg.model}): ${reply}`, 'ok');
       } catch (e) {
         showToast('Tes model terjemah gagal.', 'err', e.message);
@@ -3589,7 +3623,7 @@
       const lower = (sourceText || '').toLowerCase();
       const matched = glossaryList.filter(g => g.src && lower.includes(g.src.toLowerCase())).slice(0, 60);
       if (!matched.length) return '';
-      return '\nMandatory glossary (always use these exact translations): ' +
+      return '\n- Glosarium wajib (selalu gunakan terjemahan persis berikut): ' +
         matched.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.';
     }
 
@@ -3805,26 +3839,56 @@
       $('progressPct').textContent = pct + '%';
       $('progressBar').style.width = pct + '%';
     }
-    function buildEpubSystemPrompt(targetLang, preserveHtml, sourceJoined) {
+    function buildEpubSystemPrompt(targetLang, preserveHtml, sourceJoined, extraNote = '') {
+      const langLabel = getTargetLangLabel(targetLang);
       const tone = $('tonePreset').value;
       const custom = ($('customInstructions').value || '').trim();
       const glo = getMatchingGlossaryPrompt(state.epub.book?.glossary, sourceJoined);
-      const htmlRule = preserveHtml ? ' Preserve inline HTML tags (<em>, <strong>, <i>, <b>, <sup>, <sub>, <br/>, <a id="t...">...</a>) in matching positions, keeping every id verbatim.' : '';
-      const customRule = custom ? `\nAdditional instructions: ${custom}` : '';
-      return `You are a professional literary translator. Translate accurately into ${targetLang}. ${tone}.${htmlRule}${glo}${customRule}`;
+      const htmlRule = preserveHtml
+        ? '\n- Pertahankan tag HTML inline (<em>, <strong>, <i>, <b>, <sup>, <sub>, <br/>, <a id="t...">...</a>) pada posisi yang sesuai dan jangan ubah atribut id.'
+        : '';
+      const customRule = custom ? `\n- Instruksi tambahan: ${custom}` : '';
+      const retryRule = extraNote ? `\n- PENTING: ${extraNote}` : '';
+      return `PERAN: Anda adalah penerjemah buku profesional.
+TUGAS: Terjemahkan seluruh teks di dalam blok === TEKS ASLI === ke dalam ${langLabel} (${targetLang}).
+ATURAN WAJIB:
+- Gaya bahasa: ${tone}.
+- DILARANG menjawab, menjelaskan, mengomentari, menganalisis, atau melanjutkan teks sebagai percakapan.
+- DILARANG membiarkan teks tetap dalam bahasa aslinya (kecuali nama diri atau istilah dari glosarium).
+- Keluarkan HANYA hasil terjemahan dalam ${langLabel}.${htmlRule}${glo}${customRule}${retryRule}`;
     }
+
     async function retranslateSingleParagraph(chIdx, pIdx, btnEl, rowEl) {
       if (!state.cfg.apiKey) { openSettings(); return showToast('Isi API Key Ezkielyna terlebih dahulu.', 'err'); }
       const ch = state.epub.book.chapters[chIdx], p = ch.paragraphs[pIdx];
       const targetLang = $('targetLang').value, preserve = $('chkPreserveHtml').checked;
+      const langLabel = getTargetLangLabel(targetLang);
       const orig = btnEl.innerHTML; btnEl.disabled = true; btnEl.innerHTML = '<span class="spin"></span>'; rowEl.classList.add('is-busy');
       try {
         const prevCtx = ch.paragraphs[pIdx - 1]?.src?.slice(-180) || '';
         const nextCtx = ch.paragraphs[pIdx + 1]?.src?.slice(0, 180) || '';
         const { tokenized, tokenMap } = preserve ? tokenizeInlineForAI(p.srcHtml || escapeHtml(p.src)) : { tokenized: p.src, tokenMap: new Map() };
-        const sys = buildEpubSystemPrompt(targetLang, preserve, p.src) + ' Output ONLY the translated paragraph itself.';
-        const ctxNote = (prevCtx || nextCtx) ? `Context (do NOT translate):\nBefore: ${prevCtx}\nAfter: ${nextCtx}\n\nParagraph to translate:\n${tokenized}` : tokenized;
-        const out = await ezkielynaChat([{ role: 'system', content: sys }, { role: 'user', content: ctxNote }], { model: state.cfg.model });
+        const ctxNote = (prevCtx || nextCtx) ? `Konteks sekitar (JANGAN diterjemahkan):\nSebelum: ${prevCtx}\nSesudah: ${nextCtx}\n\n` : '';
+        const basePrompt = buildEpubSystemPrompt(targetLang, preserve, p.src) + '\n- Keluarkan HANYA 1 paragraf hasil terjemahan.';
+        let out = await ezkielynaChat([{
+          role: 'user',
+          content: `${basePrompt}\n\n${ctxNote}=== TEKS ASLI ===\n${tokenized}\n=== AKHIR ===`
+        }], { model: state.cfg.model });
+
+        if (isLikelyUntranslated(p.src, out, targetLang)) {
+          const strictPrompt = buildEpubSystemPrompt(
+            targetLang, preserve, p.src,
+            `Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung seluruh kalimatnya ke ${langLabel}.`
+          );
+          out = await ezkielynaChat([{
+            role: 'user',
+            content: `${strictPrompt}\n\n=== TEKS ASLI ===\n${tokenized}\n=== AKHIR ===`
+          }], { model: state.cfg.model, temperature: 0.1 });
+        }
+        if (isLikelyUntranslated(p.src, out, targetLang)) {
+          throw new Error(`Model (${state.cfg.model}) masih mengembalikan teks yang belum diterjemahkan ke ${langLabel}.`);
+        }
+
         if (preserve) { const r = restoreInlineFromAI(out, tokenMap); p.dstHtml = r; p.dst = stripHtml(r); }
         else { p.dst = out; p.dstHtml = escapeHtml(out); }
         renderReader(); renderChapterList(); scheduleEpubSave(true);
@@ -3832,8 +3896,10 @@
       } catch (e) { showToast(`Gagal ulang paragraf #${pIdx + 1}.`, 'err', e.message); }
       finally { btnEl.disabled = false; btnEl.innerHTML = orig; rowEl.classList.remove('is-busy'); }
     }
+
     async function translateEpubChapter(ch) {
       const targetLang = $('targetLang').value, preserve = $('chkPreserveHtml').checked;
+      const langLabel = getTargetLangLabel(targetLang);
       const batchSize = parseInt($('batchSizeSelect').value, 10) || 12;
       for (let i = 0; i < ch.paragraphs.length; i += batchSize) {
         if (state.epub.stopRequested) throw new Error('Dibatalkan pengguna');
@@ -3854,8 +3920,12 @@
         updateBgDock();
 
         state.epub.abortCtrl = new AbortController();
-        const sys = buildEpubSystemPrompt(targetLang, preserve, slice.map(p => p.src).join(' ')) + ' Keep exact markers [[1]], [[2]], etc. Output ONLY translated blocks.';
-        const out = await ezkielynaChat([{ role: 'system', content: sys }, { role: 'user', content: numbered }], {
+        const batchPrompt = buildEpubSystemPrompt(targetLang, preserve, slice.map(p => p.src).join(' ')) +
+          '\n- Pertahankan penanda [[1]], [[2]], dst. persis di awal setiap paragraf hasil terjemahan.';
+        const out = await ezkielynaChat([{
+          role: 'user',
+          content: `${batchPrompt}\n\n=== TEKS ASLI ===\n${numbered}\n=== AKHIR ===`
+        }], {
           model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested
         });
         state.epub.abortCtrl = null;
@@ -3865,7 +3935,10 @@
         const parsedMap = new Map();
         while ((match = regex.exec(out)) !== null) {
           const idx = parseInt(match[1], 10) - 1;
-          if (idx >= 0 && idx < slice.length) parsedMap.set(idx, match[2].trim());
+          const val = match[2].trim();
+          if (idx >= 0 && idx < slice.length && !isLikelyUntranslated(slice[idx].src, val, targetLang)) {
+            parsedMap.set(idx, val);
+          }
         }
 
         const applyTranslated = (idx, rawText) => {
@@ -3881,12 +3954,13 @@
         let fallbackFilledAll = false;
         if (parsedMap.size > 0) {
           parsedMap.forEach((raw, idx) => applyTranslated(idx, raw));
-        } else if (slice.length === 1) {
+          if (parsedMap.size === slice.length) fallbackFilledAll = true;
+        } else if (slice.length === 1 && !isLikelyUntranslated(slice[0].src, out, targetLang)) {
           applyTranslated(0, out.trim());
           fallbackFilledAll = true;
         } else {
           const fb = out.split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
-          if (fb.length === slice.length) {
+          if (fb.length === slice.length && fb.every((raw, idx) => !isLikelyUntranslated(slice[idx].src, raw, targetLang))) {
             fb.forEach((raw, idx) => applyTranslated(idx, raw));
             fallbackFilledAll = true;
           }
@@ -3898,13 +3972,30 @@
             if (state.epub.stopRequested) throw new Error('Dibatalkan pengguna');
             const p = slice[k];
             const srcInput = preserve ? tokenizeInlineForAI(p.srcHtml || escapeHtml(p.src)) : { tokenized: p.src, tokenMap: new Map() };
+            const singlePrompt = buildEpubSystemPrompt(targetLang, preserve, p.src) + '\n- Keluarkan HANYA 1 paragraf hasil terjemahan.';
             state.epub.abortCtrl = new AbortController();
-            const singleSys = buildEpubSystemPrompt(targetLang, preserve, p.src) + ' Output ONLY the translated paragraph.';
-            const singleOut = await ezkielynaChat(
-              [{ role: 'system', content: singleSys }, { role: 'user', content: srcInput.tokenized }],
-              { model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested }
-            );
+            let singleOut = await ezkielynaChat([{
+              role: 'user',
+              content: `${singlePrompt}\n\n=== TEKS ASLI ===\n${srcInput.tokenized}\n=== AKHIR ===`
+            }], { model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested });
             state.epub.abortCtrl = null;
+
+            if (isLikelyUntranslated(p.src, singleOut, targetLang)) {
+              const strictPrompt = buildEpubSystemPrompt(
+                targetLang, preserve, p.src,
+                `Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung ke ${langLabel}, bukan dalam bahasa asli.`
+              );
+              state.epub.abortCtrl = new AbortController();
+              singleOut = await ezkielynaChat([{
+                role: 'user',
+                content: `${strictPrompt}\n\n=== TEKS ASLI ===\n${srcInput.tokenized}\n=== AKHIR ===`
+              }], { model: state.cfg.model, temperature: 0.1, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested });
+              state.epub.abortCtrl = null;
+            }
+            if (isLikelyUntranslated(p.src, singleOut, targetLang)) {
+              throw new Error(`Model (${state.cfg.model}) belum menerjemahkan paragraf #${i + k + 1} ke ${langLabel}.`);
+            }
+
             if (preserve) {
               const r = restoreInlineFromAI(singleOut, srcInput.tokenMap);
               p.dstHtml = r; p.dst = stripHtml(r);
@@ -4236,18 +4327,21 @@
 
     async function callVisionOcrAndTranslate(imageDataUrl, pageNum, targetLang, signal) {
       const ocrModel = state.cfg.ocrModel || 'deepseek-v4.1-flash';
+      const langLabel = getTargetLangLabel(targetLang);
       const tone = $('pdfTonePreset').value;
       const custom = ($('pdfCustomInstructions').value || '').trim();
       const glo = (state.pdf.doc?.glossary || []).slice(0, 40);
-      const gloRule = glo.length ? '\nMandatory glossary: ' + glo.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.' : '';
-      const extra = custom ? `\nAdditional instructions: ${custom}` : '';
-      const prompt = `Scan this PDF page (page ${pageNum}). First transcribe ALL visible text verbatim in its original language/script, then translate it into ${targetLang}. ${tone}.${gloRule}${extra}
+      const gloRule = glo.length ? '\nGlosarium wajib: ' + glo.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.' : '';
+      const extra = custom ? `\nInstruksi tambahan: ${custom}` : '';
+      const prompt = `Pindai gambar halaman PDF ini (halaman ${pageNum}).
+1. Transkripsikan seluruh teks yang terlihat sesuai bahasa/aksara aslinya (termasuk harakat jika ada).
+2. Terjemahkan teks tersebut ke dalam ${langLabel} (${targetLang}). Gaya bahasa: ${tone}. Jangan berkomentar atau menjawab isi teks.${gloRule}${extra}
 
-Format your response strictly using these exact markers:
+Gunakan format penanda PERSIS seperti berikut:
 <<<OCR>>>
-(original transcribed text)
+(teks asli hasil OCR)
 <<<TERJEMAHAN>>>
-(translated text in ${targetLang})`;
+(hasil terjemahan dalam ${langLabel})`;
       const out = await ezkielynaChat([
         { role: 'user', content: [
           { type: 'text', text: prompt },
@@ -4255,16 +4349,22 @@ Format your response strictly using these exact markers:
         ]}
       ], { model: ocrModel, signal, temperature: 0.2, timeoutMs: 120000, isStopped: () => state.pdf.stopRequested });
 
-      const m = out.match(/<<<OCR>>>\s*([\s\S]*?)\s*<<<TERJEMAHAN>>>\s*([\s\S]*)/i);
+      const m = out.match(/<<<\s*OCR\s*>>>\s*([\s\S]*?)\s*<<<\s*TERJEMAHAN\s*>>>\s*([\s\S]*)/i);
       if (m) return { ocr: m[1].trim(), dst: m[2].trim() };
-      const idx = out.indexOf('<<<TERJEMAHAN>>>');
-      if (idx >= 0) return { ocr: out.slice(0, idx).replace(/<<<OCR>>>/i, '').trim(), dst: out.slice(idx + 16).trim() };
-      return { ocr: out.trim(), dst: out.trim() };
+      const m2 = out.match(/<<<\s*TERJEMAHAN\s*>>>\s*([\s\S]*)/i);
+      if (m2) {
+        return {
+          ocr: out.slice(0, m2.index).replace(/<<<\s*OCR\s*>>>/i, '').trim(),
+          dst: m2[1].trim()
+        };
+      }
+      return { ocr: out.trim(), dst: '' };
     }
 
     async function translateLongPlainText(text, targetLang, signal) {
       const trimmed = (text || '').trim();
       if (!trimmed) return '';
+      const langLabel = getTargetLangLabel(targetLang);
       const MAX_CHUNK = 4200;
       const parts = trimmed.split(/\n{2,}/);
       const chunks = [];
@@ -4284,11 +4384,26 @@ Format your response strictly using these exact markers:
         const glo = getMatchingGlossaryPrompt(state.pdf.doc?.glossary, ck);
         const tone = $('pdfTonePreset').value;
         const custom = ($('pdfCustomInstructions').value || '').trim();
-        const sys = `You are a professional translator. Translate accurately into ${targetLang}. ${tone}. Preserve paragraph breaks and headings.${glo}${custom ? `\nAdditional instructions: ${custom}` : ''} Output ONLY the translated text.`;
-        const res = await ezkielynaChat([
-          { role: 'system', content: sys },
-          { role: 'user', content: ck }
+        const baseInstruction = `PERAN: Anda adalah penerjemah profesional.
+TUGAS: Terjemahkan seluruh teks di dalam blok === TEKS ASLI === ke dalam ${langLabel} (${targetLang}).
+ATURAN WAJIB:
+- Gaya bahasa: ${tone}.
+- Pertahankan struktur paragraf dan judul.
+- DILARANG menjawab, menjelaskan, mengomentari, atau menyalin ulang teks asli.
+- Keluarkan HANYA hasil terjemahan dalam ${langLabel}.${glo}${custom ? `\n- Instruksi tambahan: ${custom}` : ''}`;
+
+        let res = await ezkielynaChat([
+          { role: 'user', content: `${baseInstruction}\n\n=== TEKS ASLI ===\n${ck}\n=== AKHIR ===` }
         ], { model: state.cfg.model, signal, temperature: 0.25, isStopped: () => state.pdf.stopRequested });
+
+        if (isLikelyUntranslated(ck, res, targetLang)) {
+          res = await ezkielynaChat([
+            { role: 'user', content: `${baseInstruction}\n- PENTING: Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung seluruh teks di bawah ini ke ${langLabel}, bukan dalam bahasa asli.\n\n=== TEKS ASLI ===\n${ck}\n=== AKHIR ===` }
+          ], { model: state.cfg.model, signal, temperature: 0.1, isStopped: () => state.pdf.stopRequested });
+        }
+        if (isLikelyUntranslated(ck, res, targetLang)) {
+          throw new Error(`Model (${state.cfg.model}) mengembalikan teks yang belum diterjemahkan ke ${langLabel}.`);
+        }
         outChunks.push(res.trim());
       }
       return outChunks.join('\n\n');
@@ -4374,11 +4489,20 @@ Format your response strictly using these exact markers:
         const res = await callVisionOcrAndTranslate(dataUrl, p.num, targetLang, state.pdf.abortCtrl.signal);
         state.pdf.abortCtrl = null;
         p.srcOcr = res.ocr;
-        p.dst = res.dst;
         p.ocrModel = state.cfg.ocrModel;
-        p.trModel = state.cfg.ocrModel;
+        if (!res.dst || isLikelyUntranslated(res.ocr, res.dst, targetLang)) {
+          pdfLog(`Hal. ${p.num}: terjemahan 1-tahap belum lengkap, lanjut tahap terjemahan (${state.cfg.model})...`);
+          p.status = 'translating'; setPipelineStage('trans'); renderPdfPageList();
+          state.pdf.abortCtrl = new AbortController();
+          p.dst = await translateLongPlainText(p.srcOcr, targetLang, state.pdf.abortCtrl.signal);
+          p.trModel = state.cfg.model;
+          state.pdf.abortCtrl = null;
+        } else {
+          p.dst = res.dst;
+          p.trModel = state.cfg.ocrModel;
+        }
         p.status = 'done';
-        pdfLog(`Hal. ${p.num}: selesai 1-tahap OCR+Terjemah (${p.ocrModel}).`, 'ok');
+        pdfLog(`Hal. ${p.num}: selesai OCR+Terjemah.`, 'ok');
         return;
       }
 
@@ -6576,7 +6700,6 @@ async function exportPdfResult(fmt, singlePageIdx = null) {
     renderSavedProjects();
     checkInterruptedJobOnBoot();
   </script>
-  <script src="capacitor-bridge.js"></script>
 </body>
 </html>
 
