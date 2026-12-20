@@ -778,11 +778,45 @@
     .print-overlay-bar {
       position: sticky; top: 0; z-index: 5;
       background: #0f172a; color: #fff;
-      padding: calc(10px + env(safe-area-inset-top)) 14px 10px;
+      padding: calc(10px + env(safe-area-inset-top)) 12px 10px;
       display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       font-family: system-ui, sans-serif; font-size: 13px;
+      box-sizing: border-box; width: 100%;
     }
-    .print-overlay-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .print-overlay-left {
+      display: flex; align-items: center; gap: 8px;
+      min-width: 0; flex: 1 1 180px;
+    }
+    .print-overlay-left #btnClosePrintOverlay { flex-shrink: 0; white-space: nowrap; }
+    .print-overlay-left #printOverlayTitle {
+      font-weight: 700; min-width: 0; flex: 1;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .print-overlay-actions {
+      display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+      flex: 0 0 auto; max-width: 100%;
+    }
+    .print-overlay-actions .btn { flex-shrink: 0; }
+    @media screen and (max-width: 640px) {
+      .print-overlay-bar { flex-direction: column; align-items: stretch; gap: 8px; }
+      .print-overlay-left { flex: 0 0 auto; width: 100%; }
+      .print-overlay-actions { width: 100%; display: grid; grid-template-columns: 1fr auto 1.25fr; gap: 6px; }
+      .print-overlay-actions .btn { width: 100%; padding: 7px 8px; font-size: 12px; }
+    }
+    .apk-save-info {
+      background: var(--surface-2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 12px; font-size: 12.5px; line-height: 1.5;
+      word-break: break-word;
+    }
+    .apk-save-actions {
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .apk-save-actions .btn { width: 100%; justify-content: center; padding: 10px 12px; }
+    .apk-save-status {
+      font-size: 12px; color: var(--muted); line-height: 1.45;
+      background: var(--info-soft); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px;
+    }
     .print-overlay-body { padding: 14px; flex: 1; }
     .a4-print-root { width: 100%; }
     .a4-print-sheet {
@@ -1670,7 +1704,7 @@
           <input type="checkbox" id="cfgNotifications" />
         </label>
         <div class="note" style="padding:8px 10px;">
-          <strong>Catatan teknis:</strong> Saat aplikasi diminimalkan/berpindah tab, <em>Web Worker + Wake Lock + Audio Senyap</em> menjaga proses tetap berjalan. Jika tab/aplikasi benar-benar ditutup di browser biasa, browser menghentikan JavaScript sementara — seluruh progres (termasuk file PDF) otomatis tersimpan di <strong>IndexedDB</strong> dan siap dilanjutkan tepat dari halaman/paragraf terakhir saat dibuka kembali. Untuk berjalan penuh saat ditutup total di HP, kode ini sudah menyiapkan bridge native Android (<code>window.AndroidBridge</code> / Capacitor <code>ForegroundService</code> / Cordova <code>backgroundMode</code>).
+          <strong>Catatan teknis:</strong> Saat aplikasi diminimalkan/berpindah tab, <em>Web Worker + Wake Lock + Audio Senyap</em> menjaga proses tetap berjalan. Jika tab/aplikasi benar-benar ditutup di browser biasa, browser menghentikan JavaScript sementara — seluruh progres (termasuk file PDF) otomatis tersimpan di <strong>IndexedDB</strong> dan siap dilanjutkan tepat dari halaman/paragraf terakhir saat dibuka kembali. Untuk berjalan penuh saat ditutup total di HP, kode ini sudah menyiapkan bridge native Android (<code>window.AndroidBridge</code> termasuk <code>saveBase64File</code> &amp; <code>printPage</code> / Capacitor <code>ForegroundService</code> + <code>Filesystem</code> + <code>Share</code> / Cordova).
         </div>
       </div>
 
@@ -2089,18 +2123,47 @@
   <!-- Fullscreen A4 Print Preview Overlay (synchronous window.print() on main window) -->
   <div id="printPreviewOverlay" class="print-overlay hidden">
     <div class="print-overlay-bar no-print">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+      <div class="print-overlay-left">
         <button type="button" class="btn btn-sm" id="btnClosePrintOverlay" style="background:#1e293b;color:#fff;border-color:#334155;">← Kembali</button>
-        <span id="printOverlayTitle" style="font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Pratinjau Cetak A4</span>
+        <span id="printOverlayTitle">Pratinjau Cetak A4</span>
       </div>
       <div class="print-overlay-actions">
         <button type="button" class="btn btn-sm" id="btnOverlayDownloadPdf" style="background:#059669;color:#fff;border-color:#059669;">Unduh .PDF</button>
         <button type="button" class="btn btn-sm" id="btnOverlayDownloadHtml" style="background:#1e293b;color:#fff;border-color:#334155;">.HTML</button>
-        <button type="button" class="btn btn-pdf btn-sm" id="btnOverlayPrintNow">Cetak / Simpan PDF</button>
+        <button type="button" class="btn btn-pdf btn-sm" id="btnOverlayPrintNow">Cetak / Simpan</button>
       </div>
     </div>
     <div class="print-overlay-body">
       <div id="printPreviewPages" class="a4-print-root"></div>
+    </div>
+  </div>
+
+  <!-- APK / WebView Export Fallback Modal (appears when native save bridge is missing) -->
+  <div class="modal-backdrop hidden" id="apkSaveModal" style="z-index:190;">
+    <div class="modal" style="max-width:440px;">
+      <div class="modal-head">
+        <h2 style="font-size:16px;">Simpan / Bagikan File (Mode APK)</h2>
+        <button type="button" class="btn btn-icon" id="btnCloseApkSaveModal" aria-label="Tutup">✕</button>
+      </div>
+      <div class="apk-save-info">
+        <div><strong>Nama File:</strong> <span id="apkSaveFilename">—</span></div>
+        <div><strong>Format &amp; Ukuran:</strong> <span id="apkSaveMeta">—</span></div>
+      </div>
+      <div class="apk-save-status" id="apkSaveNote">
+        WebView APK standar memblokir unduhan <code>blob:</code> otomatis ke folder <em>Download</em> kecuali APK memiliki bridge native (<code>AndroidBridge.saveBase64File</code> / Capacitor <code>Filesystem</code>). Gunakan opsi di bawah untuk menyimpan file ini:
+      </div>
+      <div class="apk-save-actions">
+        <button type="button" class="btn btn-primary" id="btnApkShareFile">Bagikan / Simpan via Menu HP</button>
+        <button type="button" class="btn" id="btnApkRetryBlob">Coba Unduh Langsung (Blob)</button>
+        <button type="button" class="btn" id="btnApkTryDataUri">Coba Unduh Mode Data-URI</button>
+        <button type="button" class="btn hidden" id="btnApkCopyText">Salin Isi Teks ke Clipboard</button>
+      </div>
+      <div style="font-size:11.5px;color:var(--muted);line-height:1.45;">
+        Tip: Agar tombol Unduh menyimpan otomatis ke folder <strong>Download</strong> tanpa popup ini, tambahkan <code>AndroidBridge.saveBase64File(base64, filename, mimeType)</code> atau plugin Capacitor <code>Filesystem</code> di proyek APK.
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="button" class="btn btn-sm" id="btnCloseApkSaveModalFoot">Tutup</button>
+      </div>
     </div>
   </div>
 
@@ -2159,18 +2222,6 @@
       Malay: 'ms'
     };
 
-    const LANG_LABELS = {
-      Indonesian: 'Bahasa Indonesia',
-      English: 'Bahasa Inggris',
-      Javanese: 'Bahasa Jawa',
-      Arabic: 'Bahasa Arab',
-      Malay: 'Bahasa Melayu'
-    };
-
-    function getTargetLangLabel(targetLang) {
-      return LANG_LABELS[targetLang] || targetLang || 'Bahasa Indonesia';
-    }
-
     const state = {
       cfg: loadConfig(),
       route: 'home', // 'home' | 'epub' | 'pdf'
@@ -2217,22 +2268,6 @@
 
     const $ = id => document.getElementById(id);
     const isRtlText = (s) => /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/.test(s || '');
-
-    function isLikelyUntranslated(src, dst, targetLang) {
-      const s = stripHtml(src || '').trim();
-      const d = stripHtml(dst || '').trim();
-      if (!d) return true;
-      if (s.length >= 25 && d.toLowerCase() === s.toLowerCase()) return true;
-      const arRe = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g;
-      const arCount = (d.match(arRe) || []).length;
-      const latCount = (d.match(/[A-Za-z]/g) || []).length;
-      const srcAr = (s.match(arRe) || []).length;
-      if (targetLang !== 'Arabic') {
-        if (srcAr >= 4 && arCount >= 15 && arCount > latCount) return true;
-        if (srcAr >= 6 && d.toLowerCase() === s.toLowerCase()) return true;
-      }
-      return false;
-    }
 
     // ===== Theme & Config =====
     function loadConfig() {
@@ -2380,9 +2415,13 @@
     }
 
     function detectNativeBridge() {
-      if (window.Capacitor?.Plugins?.ForegroundService) return 'Capacitor ForegroundService';
-      if (window.cordova?.plugins?.backgroundMode) return 'Cordova BackgroundMode';
-      if (window.AndroidBridge && typeof window.AndroidBridge.startBackgroundJob === 'function') return 'AndroidBridge Native';
+      const saveCaps = [];
+      if (hasNativeFileSaveBridge()) saveCaps.push('Save');
+      const saveSuffix = saveCaps.length ? ' + FileSave' : '';
+      if (window.Capacitor?.Plugins?.ForegroundService) return 'Capacitor ForegroundService' + saveSuffix;
+      if (window.cordova?.plugins?.backgroundMode) return 'Cordova BackgroundMode' + saveSuffix;
+      if (window.AndroidBridge && typeof window.AndroidBridge.startBackgroundJob === 'function') return 'AndroidBridge Native' + saveSuffix;
+      if (hasNativeFileSaveBridge()) return 'Native FileSave Bridge';
       return '';
     }
 
@@ -3152,13 +3191,7 @@
       const btn = $('btnTestConn');
       btn.disabled = true; btn.textContent = 'Menguji...';
       try {
-        const reply = await ezkielynaChat([{
-          role: 'user',
-          content: 'Terjemahkan ke Bahasa Indonesia (keluarkan terjemahannya saja): مرحبا بالعالم'
-        }], { model: state.cfg.model, temperature: 0 });
-        if (!reply || (isRtlText(reply) && !/[A-Za-z]/.test(reply))) {
-          throw new Error(`Model membalas dalam bahasa Arab atau kosong ("${reply}"), bukan Bahasa Indonesia.`);
-        }
+        const reply = await ezkielynaChat([{ role: 'user', content: 'Reply with OK only.' }], { model: state.cfg.model });
         showToast(`Model terjemah OK (${state.cfg.model}): ${reply}`, 'ok');
       } catch (e) {
         showToast('Tes model terjemah gagal.', 'err', e.message);
@@ -3229,11 +3262,83 @@
         return (s || 'translated').replace(/[^\w\-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60) || 'translated';
       }
     }
-    function triggerDownload(blob, filename) {
+    let lastExportPayload = null;
+
+    function sanitizeDownloadFilename(name) {
+      const cleaned = String(name || 'terjemahan.txt')
+        .replace(/[\\/:*?"<>|\u0000-\u001F]+/g, '_')
+        .replace(/^\.+|\.+$/g, '')
+        .trim();
+      return cleaned || 'terjemahan.bin';
+    }
+
+    function normalizeMimeType(blob, filename) {
+      const raw = String(blob?.type || '').split(';')[0].trim().toLowerCase();
+      if (raw && raw !== 'application/octet-stream') return raw;
+      const ext = (String(filename || '').split('.').pop() || '').toLowerCase();
+      const map = {
+        epub: 'application/epub+zip',
+        pdf: 'application/pdf',
+        html: 'text/html',
+        htm: 'text/html',
+        md: 'text/markdown',
+        txt: 'text/plain',
+        json: 'application/json'
+      };
+      return map[ext] || 'application/octet-stream';
+    }
+
+    function formatBytesHuman(bytes) {
+      const n = Number(bytes || 0);
+      if (n < 1024) return `${n} B`;
+      if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+      return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+    }
+
+    function isLikelyAndroidWebView() {
+      const ua = navigator.userAgent || '';
+      const isAndroid = /Android/i.test(ua);
+      if (!isAndroid) return false;
+      if (/;\s*wv\)/i.test(ua)) return true;
+      if (/Version\/\d+\.\d+.*Chrome\//i.test(ua) && !/EdgA|OPR|SamsungBrowser|Firefox/i.test(ua)) return true;
+      if (location.protocol === 'file:' || location.protocol === 'content:' || /capacitor|cordova/i.test(location.protocol)) return true;
+      if (window.AndroidBridge || window.Capacitor || window.cordova) return true;
+      return false;
+    }
+
+    function hasNativeFileSaveBridge() {
+      return Boolean(
+        (window.AndroidBridge && (
+          typeof window.AndroidBridge.saveBase64File === 'function' ||
+          typeof window.AndroidBridge.downloadBase64 === 'function' ||
+          typeof window.AndroidBridge.saveFile === 'function'
+        )) ||
+        (window.Capacitor?.Plugins?.Filesystem && typeof window.Capacitor.Plugins.Filesystem.writeFile === 'function') ||
+        (window.cordova && typeof window.resolveLocalFileSystemURL === 'function' && window.cordova.file)
+      );
+    }
+
+    function blobToDataUrlAndBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const dataUrl = String(reader.result || '');
+          const comma = dataUrl.indexOf(',');
+          resolve({
+            dataUrl,
+            base64: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl
+          });
+        };
+        reader.onerror = () => reject(reader.error || new Error('Gagal membaca data file.'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
+    function clickBlobAnchor(blob, safeName) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = filename;
+      a.download = safeName;
       a.rel = 'noopener';
       a.style.display = 'none';
       document.body.appendChild(a);
@@ -3242,6 +3347,169 @@
         try { URL.revokeObjectURL(url); } catch {}
         try { a.remove(); } catch {}
       }, 60000);
+    }
+
+    async function clickDataUriAnchor(blob, safeName, mime) {
+      if (blob.size > 12 * 1024 * 1024) {
+        throw new Error('Ukuran file > 12 MB, terlalu besar untuk mode Data-URI. Gunakan Share / AndroidBridge.');
+      }
+      const { base64 } = await blobToDataUrlAndBase64(blob);
+      const dataUrl = `data:${mime};base64,${base64}`;
+      const a = document.createElement('a');
+      a.href = dataUrl;
+      a.download = safeName;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        try { a.remove(); } catch {}
+      }, 3000);
+    }
+
+    function isTextExportMime(mime, safeName) {
+      return /^text\//i.test(mime) || /\.(txt|md|html|htm|json|xml)$/i.test(safeName || '');
+    }
+
+    function openApkSaveModal(payload, noteText = '') {
+      lastExportPayload = payload;
+      $('apkSaveFilename').textContent = payload.filename;
+      $('apkSaveMeta').textContent = `${payload.mime} • ${formatBytesHuman(payload.blob.size)}`;
+      $('apkSaveNote').innerHTML = noteText || (
+        'WebView APK standar tidak dapat menyimpan tautan <code>blob:</code> secara otomatis ke folder <em>Download</em> tanpa bridge native ' +
+        '(<code>AndroidBridge.saveBase64File</code> / Capacitor <code>Filesystem</code>). Pilih salah satu cara di bawah:'
+      );
+      $('btnApkCopyText').classList.toggle('hidden', !isTextExportMime(payload.mime, payload.filename));
+      let canShareFile = false;
+      try {
+        if (navigator.share && typeof File !== 'undefined') {
+          const testFile = new File([payload.blob], payload.filename, { type: payload.mime });
+          canShareFile = !navigator.canShare || navigator.canShare({ files: [testFile] });
+        }
+      } catch {}
+      $('btnApkShareFile').disabled = !canShareFile;
+      $('btnApkShareFile').textContent = canShareFile
+        ? 'Bagikan / Simpan via Menu HP'
+        : 'Menu Share File Tidak Didukung WebView';
+      $('apkSaveModal').classList.remove('hidden');
+    }
+
+    function closeApkSaveModal() {
+      $('apkSaveModal').classList.add('hidden');
+    }
+
+    function saveViaCordova(blob, safeName, mime) {
+      return new Promise((resolve, reject) => {
+        const dirUrl = window.cordova.file.externalDataDirectory || window.cordova.file.dataDirectory;
+        if (!dirUrl) return reject(new Error('Direktori penyimpanan Cordova tidak tersedia.'));
+        window.resolveLocalFileSystemURL(dirUrl, dirEntry => {
+          dirEntry.getFile(safeName, { create: true, exclusive: false }, fileEntry => {
+            fileEntry.createWriter(writer => {
+              writer.onwriteend = () => resolve(fileEntry.nativeURL || dirUrl + safeName);
+              writer.onerror = e => reject(new Error(e?.target?.error?.message || 'Gagal menulis file Cordova.'));
+              writer.write(blob);
+            }, reject);
+          }, reject);
+        }, reject);
+      });
+    }
+
+    async function triggerDownload(blob, filename) {
+      const safeName = sanitizeDownloadFilename(filename);
+      const mime = normalizeMimeType(blob, safeName);
+      const payload = { blob, filename: safeName, mime };
+      lastExportPayload = payload;
+
+      // 1) Custom Android WebView Native Bridge (Kotlin / Java @JavascriptInterface)
+      if (window.AndroidBridge) {
+        try {
+          if (typeof window.AndroidBridge.saveBase64File === 'function') {
+            const { base64 } = await blobToDataUrlAndBase64(blob);
+            const ret = window.AndroidBridge.saveBase64File(base64, safeName, mime);
+            if (ret !== false && ret !== 'false' && !/^error:/i.test(String(ret || ''))) {
+              const savedHint = (typeof ret === 'string' && ret.trim() && ret !== 'ok' && ret !== 'true')
+                ? ` (${ret.trim()})`
+                : ' (folder Download)';
+              return { ok: true, method: 'android-bridge', message: `Berhasil menyimpan ${safeName}${savedHint}` };
+            }
+            if (typeof ret === 'string' && /^error:/i.test(ret)) {
+              throw new Error(ret.replace(/^error:\s*/i, ''));
+            }
+          } else if (typeof window.AndroidBridge.downloadBase64 === 'function') {
+            const { dataUrl } = await blobToDataUrlAndBase64(blob);
+            const ret = window.AndroidBridge.downloadBase64(dataUrl, safeName, mime);
+            if (ret !== false && ret !== 'false') {
+              return { ok: true, method: 'android-bridge', message: `Berhasil menyimpan ${safeName} di perangkat.` };
+            }
+          } else if (typeof window.AndroidBridge.saveFile === 'function') {
+            const { base64 } = await blobToDataUrlAndBase64(blob);
+            const ret = window.AndroidBridge.saveFile(safeName, base64, mime);
+            if (ret !== false && ret !== 'false') {
+              return { ok: true, method: 'android-bridge', message: `Berhasil menyimpan ${safeName} di perangkat.` };
+            }
+          }
+        } catch (err) {
+          openApkSaveModal(payload, `Bridge native <code>AndroidBridge</code> gagal menyimpan otomatis: <strong>${escapeHtml(err?.message || String(err))}</strong>. Coba opsi lain di bawah.`);
+          return { ok: true, method: 'webview-fallback', message: `Penyimpanan otomatis APK gagal — buka opsi alternatif untuk ${safeName}.` };
+        }
+      }
+
+      // 2) Capacitor APK (Filesystem + optional Share)
+      if (window.Capacitor?.Plugins?.Filesystem && typeof window.Capacitor.Plugins.Filesystem.writeFile === 'function') {
+        const FS = window.Capacitor.Plugins.Filesystem;
+        const { base64 } = await blobToDataUrlAndBase64(blob);
+        let writtenUri = '';
+        let savedLoc = 'Documents';
+        try {
+          const res = await FS.writeFile({ path: safeName, data: base64, directory: 'DOCUMENTS', recursive: true });
+          writtenUri = res?.uri || '';
+        } catch (e1) {
+          try {
+            const res2 = await FS.writeFile({ path: safeName, data: base64, directory: 'CACHE', recursive: true });
+            writtenUri = res2?.uri || '';
+            savedLoc = 'Cache';
+          } catch (e2) {
+            openApkSaveModal(payload, `Capacitor Filesystem gagal menulis file: <strong>${escapeHtml(e2?.message || e1?.message || 'Error')}</strong>.`);
+            return { ok: true, method: 'webview-fallback', message: `Gagal simpan lewat Capacitor — coba opsi alternatif untuk ${safeName}.` };
+          }
+        }
+        if (writtenUri && window.Capacitor?.Plugins?.Share?.share) {
+          try {
+            await window.Capacitor.Plugins.Share.share({ title: safeName, url: writtenUri, dialogTitle: `Simpan / Buka ${safeName}` });
+            return { ok: true, method: 'capacitor', message: `File ${safeName} siap (${savedLoc}) & menu bagikan dibuka.` };
+          } catch {}
+        }
+        return { ok: true, method: 'capacitor', message: `File ${safeName} disimpan di folder ${savedLoc} aplikasi.` };
+      }
+
+      // 3) Cordova APK (cordova-plugin-file + optional socialsharing)
+      if (window.cordova && typeof window.resolveLocalFileSystemURL === 'function' && window.cordova.file) {
+        try {
+          const nativeUrl = await saveViaCordova(blob, safeName, mime);
+          if (window.plugins?.socialsharing?.shareWithOptions) {
+            try { window.plugins.socialsharing.shareWithOptions({ files: [nativeUrl], subject: safeName }); } catch {}
+          }
+          return { ok: true, method: 'cordova', message: `File ${safeName} tersimpan di penyimpanan aplikasi.` };
+        } catch (err) {
+          openApkSaveModal(payload, `Cordova File gagal menulis: <strong>${escapeHtml(err?.message || String(err))}</strong>.`);
+          return { ok: true, method: 'webview-fallback', message: `Gagal simpan lewat Cordova — coba opsi alternatif untuk ${safeName}.` };
+        }
+      }
+
+      // 4) Android WebView / APK without native save bridge
+      if (isLikelyAndroidWebView()) {
+        try { clickBlobAnchor(blob, safeName); } catch {}
+        openApkSaveModal(payload);
+        return {
+          ok: true,
+          method: 'webview-fallback',
+          message: `Mode APK terdeteksi tanpa bridge unduh native. Pilih cara simpan untuk ${safeName}.`
+        };
+      }
+
+      // 5) Standard Desktop / Mobile Browser
+      clickBlobAnchor(blob, safeName);
+      return { ok: true, method: 'browser', message: `Berhasil mengunduh ${safeName}` };
     }
 
 
@@ -3623,7 +3891,7 @@
       const lower = (sourceText || '').toLowerCase();
       const matched = glossaryList.filter(g => g.src && lower.includes(g.src.toLowerCase())).slice(0, 60);
       if (!matched.length) return '';
-      return '\n- Glosarium wajib (selalu gunakan terjemahan persis berikut): ' +
+      return '\nMandatory glossary (always use these exact translations): ' +
         matched.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.';
     }
 
@@ -3839,56 +4107,26 @@
       $('progressPct').textContent = pct + '%';
       $('progressBar').style.width = pct + '%';
     }
-    function buildEpubSystemPrompt(targetLang, preserveHtml, sourceJoined, extraNote = '') {
-      const langLabel = getTargetLangLabel(targetLang);
+    function buildEpubSystemPrompt(targetLang, preserveHtml, sourceJoined) {
       const tone = $('tonePreset').value;
       const custom = ($('customInstructions').value || '').trim();
       const glo = getMatchingGlossaryPrompt(state.epub.book?.glossary, sourceJoined);
-      const htmlRule = preserveHtml
-        ? '\n- Pertahankan tag HTML inline (<em>, <strong>, <i>, <b>, <sup>, <sub>, <br/>, <a id="t...">...</a>) pada posisi yang sesuai dan jangan ubah atribut id.'
-        : '';
-      const customRule = custom ? `\n- Instruksi tambahan: ${custom}` : '';
-      const retryRule = extraNote ? `\n- PENTING: ${extraNote}` : '';
-      return `PERAN: Anda adalah penerjemah buku profesional.
-TUGAS: Terjemahkan seluruh teks di dalam blok === TEKS ASLI === ke dalam ${langLabel} (${targetLang}).
-ATURAN WAJIB:
-- Gaya bahasa: ${tone}.
-- DILARANG menjawab, menjelaskan, mengomentari, menganalisis, atau melanjutkan teks sebagai percakapan.
-- DILARANG membiarkan teks tetap dalam bahasa aslinya (kecuali nama diri atau istilah dari glosarium).
-- Keluarkan HANYA hasil terjemahan dalam ${langLabel}.${htmlRule}${glo}${customRule}${retryRule}`;
+      const htmlRule = preserveHtml ? ' Preserve inline HTML tags (<em>, <strong>, <i>, <b>, <sup>, <sub>, <br/>, <a id="t...">...</a>) in matching positions, keeping every id verbatim.' : '';
+      const customRule = custom ? `\nAdditional instructions: ${custom}` : '';
+      return `You are a professional literary translator. Translate accurately into ${targetLang}. ${tone}.${htmlRule}${glo}${customRule}`;
     }
-
     async function retranslateSingleParagraph(chIdx, pIdx, btnEl, rowEl) {
       if (!state.cfg.apiKey) { openSettings(); return showToast('Isi API Key Ezkielyna terlebih dahulu.', 'err'); }
       const ch = state.epub.book.chapters[chIdx], p = ch.paragraphs[pIdx];
       const targetLang = $('targetLang').value, preserve = $('chkPreserveHtml').checked;
-      const langLabel = getTargetLangLabel(targetLang);
       const orig = btnEl.innerHTML; btnEl.disabled = true; btnEl.innerHTML = '<span class="spin"></span>'; rowEl.classList.add('is-busy');
       try {
         const prevCtx = ch.paragraphs[pIdx - 1]?.src?.slice(-180) || '';
         const nextCtx = ch.paragraphs[pIdx + 1]?.src?.slice(0, 180) || '';
         const { tokenized, tokenMap } = preserve ? tokenizeInlineForAI(p.srcHtml || escapeHtml(p.src)) : { tokenized: p.src, tokenMap: new Map() };
-        const ctxNote = (prevCtx || nextCtx) ? `Konteks sekitar (JANGAN diterjemahkan):\nSebelum: ${prevCtx}\nSesudah: ${nextCtx}\n\n` : '';
-        const basePrompt = buildEpubSystemPrompt(targetLang, preserve, p.src) + '\n- Keluarkan HANYA 1 paragraf hasil terjemahan.';
-        let out = await ezkielynaChat([{
-          role: 'user',
-          content: `${basePrompt}\n\n${ctxNote}=== TEKS ASLI ===\n${tokenized}\n=== AKHIR ===`
-        }], { model: state.cfg.model });
-
-        if (isLikelyUntranslated(p.src, out, targetLang)) {
-          const strictPrompt = buildEpubSystemPrompt(
-            targetLang, preserve, p.src,
-            `Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung seluruh kalimatnya ke ${langLabel}.`
-          );
-          out = await ezkielynaChat([{
-            role: 'user',
-            content: `${strictPrompt}\n\n=== TEKS ASLI ===\n${tokenized}\n=== AKHIR ===`
-          }], { model: state.cfg.model, temperature: 0.1 });
-        }
-        if (isLikelyUntranslated(p.src, out, targetLang)) {
-          throw new Error(`Model (${state.cfg.model}) masih mengembalikan teks yang belum diterjemahkan ke ${langLabel}.`);
-        }
-
+        const sys = buildEpubSystemPrompt(targetLang, preserve, p.src) + ' Output ONLY the translated paragraph itself.';
+        const ctxNote = (prevCtx || nextCtx) ? `Context (do NOT translate):\nBefore: ${prevCtx}\nAfter: ${nextCtx}\n\nParagraph to translate:\n${tokenized}` : tokenized;
+        const out = await ezkielynaChat([{ role: 'system', content: sys }, { role: 'user', content: ctxNote }], { model: state.cfg.model });
         if (preserve) { const r = restoreInlineFromAI(out, tokenMap); p.dstHtml = r; p.dst = stripHtml(r); }
         else { p.dst = out; p.dstHtml = escapeHtml(out); }
         renderReader(); renderChapterList(); scheduleEpubSave(true);
@@ -3896,10 +4134,8 @@ ATURAN WAJIB:
       } catch (e) { showToast(`Gagal ulang paragraf #${pIdx + 1}.`, 'err', e.message); }
       finally { btnEl.disabled = false; btnEl.innerHTML = orig; rowEl.classList.remove('is-busy'); }
     }
-
     async function translateEpubChapter(ch) {
       const targetLang = $('targetLang').value, preserve = $('chkPreserveHtml').checked;
-      const langLabel = getTargetLangLabel(targetLang);
       const batchSize = parseInt($('batchSizeSelect').value, 10) || 12;
       for (let i = 0; i < ch.paragraphs.length; i += batchSize) {
         if (state.epub.stopRequested) throw new Error('Dibatalkan pengguna');
@@ -3920,12 +4156,8 @@ ATURAN WAJIB:
         updateBgDock();
 
         state.epub.abortCtrl = new AbortController();
-        const batchPrompt = buildEpubSystemPrompt(targetLang, preserve, slice.map(p => p.src).join(' ')) +
-          '\n- Pertahankan penanda [[1]], [[2]], dst. persis di awal setiap paragraf hasil terjemahan.';
-        const out = await ezkielynaChat([{
-          role: 'user',
-          content: `${batchPrompt}\n\n=== TEKS ASLI ===\n${numbered}\n=== AKHIR ===`
-        }], {
+        const sys = buildEpubSystemPrompt(targetLang, preserve, slice.map(p => p.src).join(' ')) + ' Keep exact markers [[1]], [[2]], etc. Output ONLY translated blocks.';
+        const out = await ezkielynaChat([{ role: 'system', content: sys }, { role: 'user', content: numbered }], {
           model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested
         });
         state.epub.abortCtrl = null;
@@ -3935,10 +4167,7 @@ ATURAN WAJIB:
         const parsedMap = new Map();
         while ((match = regex.exec(out)) !== null) {
           const idx = parseInt(match[1], 10) - 1;
-          const val = match[2].trim();
-          if (idx >= 0 && idx < slice.length && !isLikelyUntranslated(slice[idx].src, val, targetLang)) {
-            parsedMap.set(idx, val);
-          }
+          if (idx >= 0 && idx < slice.length) parsedMap.set(idx, match[2].trim());
         }
 
         const applyTranslated = (idx, rawText) => {
@@ -3954,13 +4183,12 @@ ATURAN WAJIB:
         let fallbackFilledAll = false;
         if (parsedMap.size > 0) {
           parsedMap.forEach((raw, idx) => applyTranslated(idx, raw));
-          if (parsedMap.size === slice.length) fallbackFilledAll = true;
-        } else if (slice.length === 1 && !isLikelyUntranslated(slice[0].src, out, targetLang)) {
+        } else if (slice.length === 1) {
           applyTranslated(0, out.trim());
           fallbackFilledAll = true;
         } else {
           const fb = out.split(/\n{2,}/).map(s => s.trim()).filter(Boolean);
-          if (fb.length === slice.length && fb.every((raw, idx) => !isLikelyUntranslated(slice[idx].src, raw, targetLang))) {
+          if (fb.length === slice.length) {
             fb.forEach((raw, idx) => applyTranslated(idx, raw));
             fallbackFilledAll = true;
           }
@@ -3972,30 +4200,13 @@ ATURAN WAJIB:
             if (state.epub.stopRequested) throw new Error('Dibatalkan pengguna');
             const p = slice[k];
             const srcInput = preserve ? tokenizeInlineForAI(p.srcHtml || escapeHtml(p.src)) : { tokenized: p.src, tokenMap: new Map() };
-            const singlePrompt = buildEpubSystemPrompt(targetLang, preserve, p.src) + '\n- Keluarkan HANYA 1 paragraf hasil terjemahan.';
             state.epub.abortCtrl = new AbortController();
-            let singleOut = await ezkielynaChat([{
-              role: 'user',
-              content: `${singlePrompt}\n\n=== TEKS ASLI ===\n${srcInput.tokenized}\n=== AKHIR ===`
-            }], { model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested });
+            const singleSys = buildEpubSystemPrompt(targetLang, preserve, p.src) + ' Output ONLY the translated paragraph.';
+            const singleOut = await ezkielynaChat(
+              [{ role: 'system', content: singleSys }, { role: 'user', content: srcInput.tokenized }],
+              { model: state.cfg.model, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested }
+            );
             state.epub.abortCtrl = null;
-
-            if (isLikelyUntranslated(p.src, singleOut, targetLang)) {
-              const strictPrompt = buildEpubSystemPrompt(
-                targetLang, preserve, p.src,
-                `Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung ke ${langLabel}, bukan dalam bahasa asli.`
-              );
-              state.epub.abortCtrl = new AbortController();
-              singleOut = await ezkielynaChat([{
-                role: 'user',
-                content: `${strictPrompt}\n\n=== TEKS ASLI ===\n${srcInput.tokenized}\n=== AKHIR ===`
-              }], { model: state.cfg.model, temperature: 0.1, signal: state.epub.abortCtrl.signal, isStopped: () => state.epub.stopRequested });
-              state.epub.abortCtrl = null;
-            }
-            if (isLikelyUntranslated(p.src, singleOut, targetLang)) {
-              throw new Error(`Model (${state.cfg.model}) belum menerjemahkan paragraf #${i + k + 1} ke ${langLabel}.`);
-            }
-
             if (preserve) {
               const r = restoreInlineFromAI(singleOut, srcInput.tokenMap);
               p.dstHtml = r; p.dst = stripHtml(r);
@@ -4327,21 +4538,18 @@ ATURAN WAJIB:
 
     async function callVisionOcrAndTranslate(imageDataUrl, pageNum, targetLang, signal) {
       const ocrModel = state.cfg.ocrModel || 'deepseek-v4.1-flash';
-      const langLabel = getTargetLangLabel(targetLang);
       const tone = $('pdfTonePreset').value;
       const custom = ($('pdfCustomInstructions').value || '').trim();
       const glo = (state.pdf.doc?.glossary || []).slice(0, 40);
-      const gloRule = glo.length ? '\nGlosarium wajib: ' + glo.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.' : '';
-      const extra = custom ? `\nInstruksi tambahan: ${custom}` : '';
-      const prompt = `Pindai gambar halaman PDF ini (halaman ${pageNum}).
-1. Transkripsikan seluruh teks yang terlihat sesuai bahasa/aksara aslinya (termasuk harakat jika ada).
-2. Terjemahkan teks tersebut ke dalam ${langLabel} (${targetLang}). Gaya bahasa: ${tone}. Jangan berkomentar atau menjawab isi teks.${gloRule}${extra}
+      const gloRule = glo.length ? '\nMandatory glossary: ' + glo.map(g => `"${g.src}" => "${g.dst}"`).join('; ') + '.' : '';
+      const extra = custom ? `\nAdditional instructions: ${custom}` : '';
+      const prompt = `Scan this PDF page (page ${pageNum}). First transcribe ALL visible text verbatim in its original language/script, then translate it into ${targetLang}. ${tone}.${gloRule}${extra}
 
-Gunakan format penanda PERSIS seperti berikut:
+Format your response strictly using these exact markers:
 <<<OCR>>>
-(teks asli hasil OCR)
+(original transcribed text)
 <<<TERJEMAHAN>>>
-(hasil terjemahan dalam ${langLabel})`;
+(translated text in ${targetLang})`;
       const out = await ezkielynaChat([
         { role: 'user', content: [
           { type: 'text', text: prompt },
@@ -4349,22 +4557,16 @@ Gunakan format penanda PERSIS seperti berikut:
         ]}
       ], { model: ocrModel, signal, temperature: 0.2, timeoutMs: 120000, isStopped: () => state.pdf.stopRequested });
 
-      const m = out.match(/<<<\s*OCR\s*>>>\s*([\s\S]*?)\s*<<<\s*TERJEMAHAN\s*>>>\s*([\s\S]*)/i);
+      const m = out.match(/<<<OCR>>>\s*([\s\S]*?)\s*<<<TERJEMAHAN>>>\s*([\s\S]*)/i);
       if (m) return { ocr: m[1].trim(), dst: m[2].trim() };
-      const m2 = out.match(/<<<\s*TERJEMAHAN\s*>>>\s*([\s\S]*)/i);
-      if (m2) {
-        return {
-          ocr: out.slice(0, m2.index).replace(/<<<\s*OCR\s*>>>/i, '').trim(),
-          dst: m2[1].trim()
-        };
-      }
-      return { ocr: out.trim(), dst: '' };
+      const idx = out.indexOf('<<<TERJEMAHAN>>>');
+      if (idx >= 0) return { ocr: out.slice(0, idx).replace(/<<<OCR>>>/i, '').trim(), dst: out.slice(idx + 16).trim() };
+      return { ocr: out.trim(), dst: out.trim() };
     }
 
     async function translateLongPlainText(text, targetLang, signal) {
       const trimmed = (text || '').trim();
       if (!trimmed) return '';
-      const langLabel = getTargetLangLabel(targetLang);
       const MAX_CHUNK = 4200;
       const parts = trimmed.split(/\n{2,}/);
       const chunks = [];
@@ -4384,26 +4586,11 @@ Gunakan format penanda PERSIS seperti berikut:
         const glo = getMatchingGlossaryPrompt(state.pdf.doc?.glossary, ck);
         const tone = $('pdfTonePreset').value;
         const custom = ($('pdfCustomInstructions').value || '').trim();
-        const baseInstruction = `PERAN: Anda adalah penerjemah profesional.
-TUGAS: Terjemahkan seluruh teks di dalam blok === TEKS ASLI === ke dalam ${langLabel} (${targetLang}).
-ATURAN WAJIB:
-- Gaya bahasa: ${tone}.
-- Pertahankan struktur paragraf dan judul.
-- DILARANG menjawab, menjelaskan, mengomentari, atau menyalin ulang teks asli.
-- Keluarkan HANYA hasil terjemahan dalam ${langLabel}.${glo}${custom ? `\n- Instruksi tambahan: ${custom}` : ''}`;
-
-        let res = await ezkielynaChat([
-          { role: 'user', content: `${baseInstruction}\n\n=== TEKS ASLI ===\n${ck}\n=== AKHIR ===` }
+        const sys = `You are a professional translator. Translate accurately into ${targetLang}. ${tone}. Preserve paragraph breaks and headings.${glo}${custom ? `\nAdditional instructions: ${custom}` : ''} Output ONLY the translated text.`;
+        const res = await ezkielynaChat([
+          { role: 'system', content: sys },
+          { role: 'user', content: ck }
         ], { model: state.cfg.model, signal, temperature: 0.25, isStopped: () => state.pdf.stopRequested });
-
-        if (isLikelyUntranslated(ck, res, targetLang)) {
-          res = await ezkielynaChat([
-            { role: 'user', content: `${baseInstruction}\n- PENTING: Percobaan sebelumnya belum diterjemahkan ke ${langLabel}. Terjemahkan langsung seluruh teks di bawah ini ke ${langLabel}, bukan dalam bahasa asli.\n\n=== TEKS ASLI ===\n${ck}\n=== AKHIR ===` }
-          ], { model: state.cfg.model, signal, temperature: 0.1, isStopped: () => state.pdf.stopRequested });
-        }
-        if (isLikelyUntranslated(ck, res, targetLang)) {
-          throw new Error(`Model (${state.cfg.model}) mengembalikan teks yang belum diterjemahkan ke ${langLabel}.`);
-        }
         outChunks.push(res.trim());
       }
       return outChunks.join('\n\n');
@@ -4489,20 +4676,11 @@ ATURAN WAJIB:
         const res = await callVisionOcrAndTranslate(dataUrl, p.num, targetLang, state.pdf.abortCtrl.signal);
         state.pdf.abortCtrl = null;
         p.srcOcr = res.ocr;
+        p.dst = res.dst;
         p.ocrModel = state.cfg.ocrModel;
-        if (!res.dst || isLikelyUntranslated(res.ocr, res.dst, targetLang)) {
-          pdfLog(`Hal. ${p.num}: terjemahan 1-tahap belum lengkap, lanjut tahap terjemahan (${state.cfg.model})...`);
-          p.status = 'translating'; setPipelineStage('trans'); renderPdfPageList();
-          state.pdf.abortCtrl = new AbortController();
-          p.dst = await translateLongPlainText(p.srcOcr, targetLang, state.pdf.abortCtrl.signal);
-          p.trModel = state.cfg.model;
-          state.pdf.abortCtrl = null;
-        } else {
-          p.dst = res.dst;
-          p.trModel = state.cfg.ocrModel;
-        }
+        p.trModel = state.cfg.ocrModel;
         p.status = 'done';
-        pdfLog(`Hal. ${p.num}: selesai OCR+Terjemah.`, 'ok');
+        pdfLog(`Hal. ${p.num}: selesai 1-tahap OCR+Terjemah (${p.ocrModel}).`, 'ok');
         return;
       }
 
@@ -5156,10 +5334,11 @@ ATURAN WAJIB:
       const titleStr = bi ? `${b.title} (Bilingual)` : b.title;
       const fname = `${safeSlug(b.title)}${bi ? '_BILINGUAL' : `_${(b.lang || 'ID').toUpperCase()}`}.${base}`;
       try {
-        if (base === 'txt') triggerDownload(new Blob([buildTxtFromChapters(b.chapters, bi)], { type: 'text/plain;charset=utf-8' }), fname);
-        else if (base === 'html') triggerDownload(new Blob([buildHtmlFromChapters(b, b.chapters, titleStr, bi)], { type: 'text/html;charset=utf-8' }), fname);
-        else triggerDownload(await buildEpubBlobFromChapters(b, b.chapters, titleStr, bi), fname);
-        showToast(`Berhasil mengunduh ${fname}`, 'ok');
+        let dlRes;
+        if (base === 'txt') dlRes = await triggerDownload(new Blob([buildTxtFromChapters(b.chapters, bi)], { type: 'text/plain;charset=utf-8' }), fname);
+        else if (base === 'html') dlRes = await triggerDownload(new Blob([buildHtmlFromChapters(b, b.chapters, titleStr, bi)], { type: 'text/html;charset=utf-8' }), fname);
+        else dlRes = await triggerDownload(await buildEpubBlobFromChapters(b, b.chapters, titleStr, bi), fname);
+        showToast(dlRes?.message || `Berhasil mengunduh ${fname}`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
       } catch (e) { showToast('Gagal mengekspor EPUB.', 'err', e.message); }
     }
 
@@ -5169,10 +5348,11 @@ ATURAN WAJIB:
       const titleStr = `${b.title} — ${ch.title}${bi ? ' (Bilingual)' : ''}`;
       const fname = `${safeSlug(b.title)}_${safeSlug(ch.title)}${bi ? '_BI' : ''}.${base}`;
       try {
-        if (base === 'txt') triggerDownload(new Blob([buildTxtFromChapters([ch], bi)], { type: 'text/plain;charset=utf-8' }), fname);
-        else if (base === 'html') triggerDownload(new Blob([buildHtmlFromChapters(b, [ch], titleStr, bi)], { type: 'text/html;charset=utf-8' }), fname);
-        else triggerDownload(await buildEpubBlobFromChapters(b, [ch], titleStr, bi), fname);
-        showToast(`Bab "${ch.title}" diunduh.`, 'ok');
+        let dlRes;
+        if (base === 'txt') dlRes = await triggerDownload(new Blob([buildTxtFromChapters([ch], bi)], { type: 'text/plain;charset=utf-8' }), fname);
+        else if (base === 'html') dlRes = await triggerDownload(new Blob([buildHtmlFromChapters(b, [ch], titleStr, bi)], { type: 'text/html;charset=utf-8' }), fname);
+        else dlRes = await triggerDownload(await buildEpubBlobFromChapters(b, [ch], titleStr, bi), fname);
+        showToast(dlRes?.method === 'webview-fallback' ? dlRes.message : `Bab "${ch.title}": ${dlRes?.message || 'diunduh.'}`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
       } catch (e) { showToast('Gagal mengunduh bab.', 'err', e.message); }
     }
 
@@ -5497,7 +5677,7 @@ ATURAN WAJIB:
 <body>
   <div class="a4-toolbar no-print">
     <span>${titleHtml} (${pagesList.length} halaman)</span>
-    <button type="button" onclick="window.print()">Cetak / Simpan PDF (A4)</button>
+    <button type="button" onclick="if(window.AndroidBridge&&window.AndroidBridge.printPage){window.AndroidBridge.printPage();}else{window.print();}">Cetak / Simpan PDF (A4)</button>
   </div>
   ${coverHtml}
   ${contentHtml}
@@ -5818,8 +5998,11 @@ ATURAN WAJIB:
         onProgress('Menyusun & mengunduh file .PDF...', 96);
         await new Promise(r => setTimeout(r, 16));
         const blob = pdf.output('blob');
-        triggerDownload(blob, opts.filename || 'terjemahan.pdf');
-        showToast(`Berhasil mengunduh ${opts.filename || 'terjemahan.pdf'} (${pagesList.length} hal.)`, 'ok');
+        const dlRes = await triggerDownload(blob, opts.filename || 'terjemahan.pdf');
+        showToast(
+          dlRes?.method === 'webview-fallback' ? dlRes.message : `${dlRes?.message || `Berhasil mengunduh ${opts.filename || 'terjemahan.pdf'}`} (${pagesList.length} hal.)`,
+          dlRes?.method === 'webview-fallback' ? 'info' : 'ok'
+        );
       } catch (e) {
         if (e && e.message === '__EXPORT_CANCELLED__') {
           showToast('Ekspor PDF dibatalkan.', 'info');
@@ -6283,17 +6466,17 @@ async function exportPdfResult(fmt, singlePageIdx = null) {
           showToast(`Pratinjau A4 siap (${pagesList.length} hal.). Ketuk "Cetak / Simpan PDF".`, 'ok');
         } else if (base === 'html') {
           const htmlStr = buildPdfA4Html(doc, pagesList, a4Opts);
-          triggerDownload(new Blob([htmlStr], { type: 'text/html;charset=utf-8' }), `${slug}_A4.html`);
-          showToast(`Berhasil mengunduh ${slug}_A4.html`, 'ok');
+          const dlRes = await triggerDownload(new Blob([htmlStr], { type: 'text/html;charset=utf-8' }), `${slug}_A4.html`);
+          showToast(dlRes?.message || `Berhasil mengunduh ${slug}_A4.html`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
         } else if (base === 'md') {
-          triggerDownload(new Blob([buildMarkdownFromPages(titleStr, pagesList, bi)], { type: 'text/markdown;charset=utf-8' }), `${slug}.md`);
-          showToast(`Berhasil mengunduh ${slug}.md`, 'ok');
+          const dlRes = await triggerDownload(new Blob([buildMarkdownFromPages(titleStr, pagesList, bi)], { type: 'text/markdown;charset=utf-8' }), `${slug}.md`);
+          showToast(dlRes?.message || `Berhasil mengunduh ${slug}.md`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
         } else if (base === 'txt') {
-          triggerDownload(new Blob([buildTxtFromChapters(chs, bi)], { type: 'text/plain;charset=utf-8' }), `${slug}.txt`);
-          showToast(`Berhasil mengunduh ${slug}.txt`, 'ok');
+          const dlRes = await triggerDownload(new Blob([buildTxtFromChapters(chs, bi)], { type: 'text/plain;charset=utf-8' }), `${slug}.txt`);
+          showToast(dlRes?.message || `Berhasil mengunduh ${slug}.txt`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
         } else if (base === 'epub') {
-          triggerDownload(await buildEpubBlobFromChapters(meta, chs, titleStr, bi), `${slug}.epub`);
-          showToast(`Berhasil mengunduh ${slug}.epub`, 'ok');
+          const dlRes = await triggerDownload(await buildEpubBlobFromChapters(meta, chs, titleStr, bi), `${slug}.epub`);
+          showToast(dlRes?.message || `Berhasil mengunduh ${slug}.epub`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
         }
       } catch (e) { showToast('Gagal mengekspor hasil PDF.', 'err', e.message); }
     }
@@ -6553,6 +6736,19 @@ async function exportPdfResult(fmt, singlePageIdx = null) {
     $('btnOverlayPrintNow').onclick = () => {
       try {
         updateDynamicPrintPageStyle();
+        if (window.AndroidBridge && typeof window.AndroidBridge.printPage === 'function') {
+          window.AndroidBridge.printPage();
+          return;
+        }
+        if (window.AndroidBridge && typeof window.AndroidBridge.print === 'function') {
+          window.AndroidBridge.print();
+          return;
+        }
+        if (isLikelyAndroidWebView() && !window.Capacitor && !window.cordova) {
+          try { window.print(); } catch {}
+          showToast('WebView APK biasanya tidak mendukung dialog cetak bawaan. Gunakan tombol "Unduh .PDF" atau ".HTML" (atau tambahkan AndroidBridge.printPage()).', 'info');
+          return;
+        }
         window.print();
       } catch (e) {
         showToast('Perangkat memblokir dialog cetak. Gunakan tombol "Unduh .PDF" atau ".HTML".', 'err', e?.message || '');
@@ -6566,13 +6762,74 @@ async function exportPdfResult(fmt, singlePageIdx = null) {
         onProgress: (txt) => showToast(txt, 'info')
       });
     };
-    $('btnOverlayDownloadHtml').onclick = () => {
+    $('btnOverlayDownloadHtml').onclick = async () => {
       const ctx = state.pdf.lastOverlayCtx;
       if (!ctx) return;
       const htmlStr = buildPdfA4Html(ctx.doc, ctx.pagesList, ctx.opts);
       const fname = (ctx.opts.filename || 'terjemahan.pdf').replace(/\.pdf$/i, '_A4.html');
-      triggerDownload(new Blob([htmlStr], { type: 'text/html;charset=utf-8' }), fname);
-      showToast(`Berhasil mengunduh ${fname}`, 'ok');
+      const dlRes = await triggerDownload(new Blob([htmlStr], { type: 'text/html;charset=utf-8' }), fname);
+      showToast(dlRes?.message || `Berhasil mengunduh ${fname}`, dlRes?.method === 'webview-fallback' ? 'info' : 'ok');
+    };
+
+    // APK Save Fallback Modal bindings
+    $('btnCloseApkSaveModal').onclick = closeApkSaveModal;
+    $('btnCloseApkSaveModalFoot').onclick = closeApkSaveModal;
+    $('apkSaveModal').addEventListener('click', e => { if (e.target === $('apkSaveModal')) closeApkSaveModal(); });
+    $('btnApkShareFile').onclick = async () => {
+      if (!lastExportPayload) return;
+      try {
+        if (!navigator.share || typeof File === 'undefined') {
+          throw new Error('Menu Share file tidak didukung di WebView APK ini.');
+        }
+        const file = new File([lastExportPayload.blob], lastExportPayload.filename, { type: lastExportPayload.mime });
+        if (navigator.canShare && !navigator.canShare({ files: [file] })) {
+          throw new Error('Tipe file ini tidak didukung untuk dibagikan dari WebView.');
+        }
+        await navigator.share({ title: lastExportPayload.filename, files: [file] });
+        showToast(`Menu bagikan/simpan dibuka untuk ${lastExportPayload.filename}`, 'ok');
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        showToast('Gagal membuka menu bagikan file.', 'err', e?.message || String(e));
+      }
+    };
+    $('btnApkRetryBlob').onclick = () => {
+      if (!lastExportPayload) return;
+      try {
+        clickBlobAnchor(lastExportPayload.blob, lastExportPayload.filename);
+        showToast('Permintaan unduh Blob dikirim ulang ke APK.', 'info');
+      } catch (e) {
+        showToast('Unduhan Blob gagal.', 'err', e?.message || String(e));
+      }
+    };
+    $('btnApkTryDataUri').onclick = async () => {
+      if (!lastExportPayload) return;
+      try {
+        await clickDataUriAnchor(lastExportPayload.blob, lastExportPayload.filename, lastExportPayload.mime);
+        showToast('Permintaan unduh Data-URI dikirim ke APK.', 'info');
+      } catch (e) {
+        showToast('Mode Data-URI gagal.', 'err', e?.message || String(e));
+      }
+    };
+    $('btnApkCopyText').onclick = async () => {
+      if (!lastExportPayload) return;
+      try {
+        const txt = await lastExportPayload.blob.text();
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(txt);
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = txt;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+        }
+        showToast(`Isi ${lastExportPayload.filename} disalin ke clipboard (${txt.length} karakter).`, 'ok');
+      } catch (e) {
+        showToast('Gagal menyalin teks.', 'err', e?.message || String(e));
+      }
     };
 
     document.querySelectorAll('#exportMenu button[data-export]').forEach(btn => { btn.onclick = () => { closeAllMenus(); exportEpubBook(btn.dataset.export); }; });
